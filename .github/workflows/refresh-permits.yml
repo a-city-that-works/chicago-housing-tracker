@@ -1,11 +1,13 @@
 name: Refresh permit data
 
-# Monthly on the 3rd at 08:00 UTC. Permits are issued continuously and the
+# Monthly on the 3rd at 08:17 UTC. Permits are issued continuously and the
 # portal updates daily, but the map reads at the year level, so monthly is
 # plenty. The 3rd gives the city a couple of days to settle month-end entries.
+# Off the hour on purpose: GitHub delays scheduled runs at the top of the
+# hour, its busiest time, and sometimes drops them.
 on:
   schedule:
-    - cron: "0 8 3 * *"
+    - cron: "17 8 3 * *"
   workflow_dispatch: {} # lets you run it by hand from the Actions tab
 
 permissions:

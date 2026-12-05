@@ -37,11 +37,14 @@ so a site that refuses the request is reported, not fatal.
 import argparse
 import datetime
 import html
+import http.client
 import json
 import os
 import re
 import ssl
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -91,15 +94,37 @@ except ImportError:  # the system store works on most machines
     CTX = None
 
 
+# Sites have bad minutes (the city's data portal answered a third of requests
+# with 500 or 503 on 2026-12-05), so server and network errors are retried
+# after these pauses (seconds). A 403 is a site refusing GitHub's servers, not
+# a bad minute, so it and every other 4xx fail at once.
+RETRY_STATUS = {429, 500, 502, 503, 504}
+RETRY_WAITS = (10, 30, 90)
+
+
 def get(url, params=None, method="GET", raw=False):
     if params:
         url += "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, method=method, headers={"User-Agent": "Mozilla/5.0 (chicago-housing-tracker refresh check)"})
-    with urllib.request.urlopen(req, timeout=90, context=CTX) as r:
-        if method == "HEAD":
-            return dict(r.headers)
-        body = r.read()
-        return body if raw else json.loads(body)
+    attempts = len(RETRY_WAITS) + 1
+    for attempt, wait in enumerate((*RETRY_WAITS, None), 1):
+        try:
+            with urllib.request.urlopen(req, timeout=90, context=CTX) as r:
+                if method == "HEAD":
+                    return dict(r.headers)
+                body = r.read()
+                return body if raw else json.loads(body)
+        except urllib.error.HTTPError as e:
+            if e.code not in RETRY_STATUS or wait is None:
+                raise
+            reason = f"HTTP {e.code}"
+        except (OSError, http.client.HTTPException) as e:  # timeouts, resets, cut-off reads
+            if wait is None:
+                raise
+            reason = type(e).__name__
+        host = urllib.parse.urlsplit(url).netloc
+        print(f"  {host}: {reason} on attempt {attempt} of {attempts}; retrying in {wait}s", file=sys.stderr)
+        time.sleep(wait)
 
 
 def load_state():

@@ -1,15 +1,16 @@
 name: Quarterly refresh reminder
 
 # The Affordable Units records are reconciled by hand, so nothing refreshes
-# them on its own. At 14:00 UTC (morning in Chicago) on the first day of each
-# quarter this runs scripts/refresh_check.py and opens an issue assigned to
+# them on its own. At 14:23 UTC (morning in Chicago; off the hour, when
+# GitHub's scheduled runs are least likely to be delayed) on the first day of
+# each quarter this runs scripts/refresh_check.py and opens an issue assigned to
 # the maintainer with a checklist and the report; GitHub emails the assignee.
 # If last quarter's issue is still open, the new report goes on it instead.
 # Checks a site refuses from GitHub's servers say so in the report and need a
 # local run (Substack does; see the README).
 on:
   schedule:
-    - cron: "0 14 1 1,4,7,10 *"
+    - cron: "23 14 1 1,4,7,10 *"
   workflow_dispatch: {} # lets you run it by hand from the Actions tab
 
 permissions:
