@@ -28,7 +28,8 @@ jobs:
         # The script fetches from the Chicago open data API, validates that
         # ward reassignment still agrees with recent permits at >=99%, and
         # refuses to write if the pull is materially smaller than what is
-        # already committed. Any of those failing fails the job.
+        # already committed. Any of those failing fails the job. Server errors
+        # from the portal are retried for about five minutes first.
         run: python scripts/import_permits.py src/data/permits.json
 
       - name: Check whether anything changed

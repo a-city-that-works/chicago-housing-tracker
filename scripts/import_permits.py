@@ -84,11 +84,14 @@ Requires: shapely (build-time only, not a site dependency).
 """
 import collections
 import datetime
+import http.client
 import json
 import os
 import re
 import sys
 import ssl
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -399,10 +402,31 @@ def _ssl_context():
         return None
 
 
+# The portal sometimes answers a run of requests with 500 or 503 and then
+# recovers, so server and network errors are retried after these pauses
+# (seconds). Any other 4xx means the query itself is wrong and fails at once.
+RETRY_STATUS = {429, 500, 502, 503, 504}
+RETRY_WAITS = (10, 30, 90, 180)
+
+
 def get(url, params):
     q = urllib.parse.urlencode(params)
-    with urllib.request.urlopen(f"{url}?{q}", timeout=180, context=_ssl_context()) as r:
-        return json.load(r)
+    name = url.rsplit("/", 1)[-1]
+    attempts = len(RETRY_WAITS) + 1
+    for attempt, wait in enumerate((*RETRY_WAITS, None), 1):
+        try:
+            with urllib.request.urlopen(f"{url}?{q}", timeout=180, context=_ssl_context()) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code not in RETRY_STATUS or wait is None:
+                raise
+            reason = f"HTTP {e.code}"
+        except (OSError, http.client.HTTPException) as e:  # timeouts, resets, cut-off reads
+            if wait is None:
+                raise
+            reason = type(e).__name__
+        print(f"  {name}: {reason} on attempt {attempt} of {attempts}; retrying in {wait}s")
+        time.sleep(wait)
 
 
 def fetch_permits():
