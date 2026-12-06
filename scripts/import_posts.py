@@ -8,7 +8,7 @@ there, re-run this and commit the result.
 Run it by hand: Substack refuses requests from GitHub's servers (403 on every
 URL, checked 2026-10-24), so it can't run as a scheduled workflow.
 
-Reads Substack's archive API, which pages 50 posts at a time. Fails loudly and
+Reads Substack's archive API, 25 posts a page, following its cursor. Fails loudly and
 writes nothing if the API errors, changes shape, or returns far fewer posts
 than are already committed.
 
@@ -20,12 +20,13 @@ import os
 import ssl
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 BLOG = "https://citythatworks.substack.com"
 TAG = "Housing"
 OUT = "src/data/blogPosts.json"
-PAGE = 50
+PAGE = 25  # the most the archive API allows per request
 
 try:
     import certifi
@@ -36,19 +37,29 @@ except ImportError:  # the system store works on most machines
 
 
 def archive():
-    """Every post in the archive, newest first."""
-    posts, offset = [], 0
+    """Every post in the archive, newest first.
+
+    Each response is {"posts": [...], "nextCursor": ...}; the cursor fetches
+    the next page and is null on the last one. Substack dropped its older
+    offset paging between 2026-10-24 and 2026-12-05 and now answers any
+    offset with a 400.
+    """
+    posts, cursor, seen = [], None, set()
     while True:
-        url = f"{BLOG}/api/v1/archive?sort=new&offset={offset}&limit={PAGE}"
+        params = {"sort": "new", "limit": PAGE, **({"cursor": cursor} if cursor else {})}
+        url = f"{BLOG}/api/v1/archive?{urllib.parse.urlencode(params)}"
         req = urllib.request.Request(url, headers={"User-Agent": "chicago-housing-tracker"})
         with urllib.request.urlopen(req, timeout=60, context=CTX) as r:
-            batch = json.load(r)
-        if not isinstance(batch, list):
-            sys.exit(f"Unexpected archive response at offset {offset}: {type(batch).__name__}")
-        if not batch:
+            page = json.load(r)
+        if not isinstance(page, dict) or not isinstance(page.get("posts"), list):
+            sys.exit(f"Unexpected archive response after {len(posts)} posts: {type(page).__name__}")
+        posts += page["posts"]
+        cursor = page.get("nextCursor")
+        if not cursor or not page["posts"]:
             return posts
-        posts += batch
-        offset += len(batch)
+        if cursor in seen:
+            sys.exit(f"Archive cursor repeated after {len(posts)} posts; refusing to loop.")
+        seen.add(cursor)
         time.sleep(0.5)
 
 
